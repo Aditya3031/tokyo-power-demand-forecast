@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tokyo Electricity Demand Forecast · 東京エリア電力需要予測</title>
+<meta name="description" content="Day-ahead hourly electricity demand forecast for the TEPCO (Tokyo) area, updated daily, with live accuracy against TEPCO's own forecast.">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #14181f; --muted: #5d6675; --line: #e3e6ec;
+    --ours: #1f5fd6; --band: rgba(31, 95, 214, 0.14); --actual: #14181f; --tepco: #d9480f; --naive: #9aa3b2; --ridge: #2b8a3e;
+    --good: #2b8a3e; --warn: #b7791f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --panel: #171b21; --ink: #e8ebf0; --muted: #98a2b3; --line: #2a3039;
+            --ours: #6ea0ff; --band: rgba(110, 160, 255, 0.18); --actual: #e8ebf0; --tepco: #ff8a4c; --naive: #6b7280; --ridge: #69db7c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+  header .ja { color: var(--muted); font-size: 15px; margin-top: 2px; }
+  header .meta { color: var(--muted); font-size: 13px; margin-top: 10px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-top: 18px; }
+  h2 { margin: 0 0 2px; font-size: 17px; }
+  h2 + .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 18px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+  .legend i.band { height: 10px; background: var(--band); }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  svg .grid { stroke: var(--line); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 550; font-size: 12px; }
+  tr.best td { font-weight: 650; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
+  .two > section { margin-top: 0; }
+  .bars div { display: grid; grid-template-columns: 150px 1fr 52px; align-items: center; gap: 8px; font-size: 13px; margin: 4px 0; }
+  .bars span.bar { height: 10px; background: var(--ours); border-radius: 3px; display: block; }
+  .bars .num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .notice { color: var(--muted); font-size: 13px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 26px; }
+  a { color: var(--ours); }
+  .tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.12); display: none; z-index: 10; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tokyo Electricity Demand Forecast</h1>
+    <div class="ja">東京エリア電力需要予測（翌日・1時間単位）</div>
+    <div class="meta" id="meta">Loading…</div>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <section>
+    <h2>Today and tomorrow</h2>
+    <div class="sub">本日・翌日の予測 — hourly demand with an 80% prediction interval, TEPCO's published forecast for today and actuals so far</div>
+    <div class="legend">
+      <span><i style="background:var(--ours)"></i>Our forecast</span><span><i class="band"></i>80% interval</span>
+      <span><i style="background:var(--tepco)"></i>TEPCO forecast</span><span><i style="background:var(--actual)"></i>Actual</span>
+    </div>
+    <div id="chart-forecast"></div>
+  </section>
+
+  <section>
+    <h2>Live accuracy</h2>
+    <div class="sub">実績との比較 — forecasts exactly as published, scored once actual demand is known (last 30 days)</div>
+    <div class="legend">
+      <span><i style="background:var(--actual)"></i>Actual</span><span><i style="background:var(--ours)"></i>Ours, day-ahead</span>
+      <span><i style="background:var(--tepco)"></i>TEPCO (same-day)</span>
+    </div>
+    <div id="chart-recent"></div>
+    <div id="live"></div>
+  </section>
+
+  <section>
+    <h2>Backtest: 24 months, walk-forward</h2>
+    <div class="sub">過去24か月の検証 — each month forecast by a model trained only on data before it, using day-ahead information</div>
+    <div id="models"></div>
+    <div class="legend" style="margin-top:14px">
+      <span><i style="background:var(--actual)"></i>Actual daily peak</span><span><i style="background:var(--ours)"></i>LightGBM</span><span><i style="background:var(--naive)"></i>Same hour last week</span>
+    </div>
+    <div id="chart-backtest"></div>
+  </section>
+
+  <div class="two" style="margin-top:18px">
+    <section>
+      <h2>Error by situation</h2>
+      <div class="sub">季節・曜日別の誤差 (MAPE %)</div>
+      <div id="breakdown"></div>
+    </section>
+    <section>
+      <h2>What drives the forecast</h2>
+      <div class="sub">特徴量の重要度 — share of LightGBM split gain</div>
+      <div class="bars" id="importance"></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Error by hour of day</h2>
+    <div class="sub">時間帯別の誤差 (MAPE %, backtest)</div>
+    <div id="chart-hour"></div>
+  </section>
+
+  <footer>
+    Data: TEPCO Power Grid area demand (でんき予報・エリア需給実績), Open-Meteo weather, Japanese holiday calendar.
+    Updated daily by GitHub Actions. Model and code: <a id="repo" href="https://github.com/Aditya3031/tokyo-power-demand-forecast">github.com/Aditya3031/tokyo-power-demand-forecast</a>.
+    Not affiliated with TEPCO.
+  </footer>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 0) => v == null || Number.isNaN(v) ? "—" : Number(v).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d });
+const gw = (mw) => mw == null ? "—" : fmt(mw / 1000, 1) + " GW";
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const parse = (s) => new Date(s.replace(" ", "T"));
+
+async function getJSON(path) {
+  const res = await fetch(path, { cache: "no-cache" });
+  if (!res.ok) throw new Error(path + " " + res.status);
+  return res.json();
+}
+
+/* Minimal SVG line chart: series = [{name, color, values:[{x:Date,y}], width, dash}], band = {lo:[], hi:[]} */
+function lineChart(el, { series, band, height = 280, yLabel = "GW", xFormat, nowLine }) {
+  const W = 1000, H = height, m = { t: 12, r: 14, b: 28, l: 48 };
+  const all = series.flatMap((s) => s.values).concat(band ? band.lo.concat(band.hi) : []).filter((p) => p.y != null);
+  if (!all.length) { el.innerHTML = '<p class="notice">No data yet.</p>'; return; }
+  const xs = all.map((p) => +p.x), ys = all.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.08 || 1; y0 -= pad; y1 += pad;
+  const X = (x) => m.l + ((+x - x0) / (x1 - x0 || 1)) * (W - m.l - m.r);
+  const Y = (y) => H - m.b - ((y - y0) / (y1 - y0)) * (H - m.t - m.b);
+  const path = (vals) => { let d = "", pen = false; for (const p of vals) { if (p.y == null) { pen = false; continue; } d += (pen ? "L" : "M") + X(p.x).toFixed(1) + "," + Y(p.y).toFixed(1); pen = true; } return d; };
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  const ticks = 5;
+  for (let i = 0; i <= ticks; i++) {
+    const v = y0 + ((y1 - y0) * i) / ticks;
+    svg += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v / 1000, 0)}</text>`;
+  }
+  svg += `<text x="4" y="${m.t + 4}">${yLabel}</text>`;
+  const xt = 7;
+  for (let i = 0; i <= xt; i++) {
+    const t = x0 + ((x1 - x0) * i) / xt;
+    svg += `<text x="${X(t)}" y="${H - 8}" text-anchor="middle">${xFormat(new Date(t))}</text>`;
+  }
+  if (band) {
+    const hi = band.hi.filter((p) => p.y != null), lo = band.lo.filter((p) => p.y != null).reverse();
+    if (hi.length) svg += `<path d="M${hi.map((p) => X(p.x) + "," + Y(p.y)).join("L")}L${lo.map((p) => X(p.x) + "," + Y(p.y)).join("L")}Z" fill="${css("--band")}"/>`;
+  }
+  if (nowLine) svg += `<line x1="${X(nowLine)}" x2="${X(nowLine)}" y1="${m.t}" y2="${H - m.b}" stroke="${css("--muted")}" stroke-dasharray="3 4"/>`;
+  for (const s of series) svg += `<path d="${path(s.values)}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} stroke-linejoin="round"/>`;
+  svg += `<rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" class="hit"/></svg>`;
+  el.innerHTML = svg;
+  // Tooltip: nearest x.
+  const tip = $("tip"), rect = el.querySelector(".hit"), svgEl = el.querySelector("svg");
+  const xsAll = [...new Set(series.flatMap((s) => s.values.map((p) => +p.x)))].sort((a, b) => a - b);
+  rect.addEventListener("mousemove", (e) => {
+    const box = svgEl.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * W;
+    const t = x0 + ((px - m.l) / (W - m.l - m.r)) * (x1 - x0);
+    const near = xsAll.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a), xsAll[0]);
+    const lines = series.map((s) => { const p = s.values.find((v) => +v.x === near); return p && p.y != null ? `<div><span style="color:${s.color}">■</span> ${s.name}: <b>${gw(p.y)}</b></div>` : ""; }).join("");
+    tip.innerHTML = `<div>${xFormat(new Date(near), true)}</div>${lines}`;
+    tip.style.display = "block"; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 14 + "px";
+  });
+  rect.addEventListener("mouseleave", () => (tip.style.display = "none"));
+}
+
+const hourFmt = (d, long) => long ? d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+  : d.toLocaleString("en-GB", { weekday: "short", hour: "2-digit" }).replace(",", "");
+const dayFmt = (d, long) => d.toLocaleDateString("en-GB", long ? { day: "numeric", month: "short", year: "numeric" } : { month: "short", year: "2-digit" });
+
+function kpis(f, r) {
+  const ahead = f.forecast.filter((p) => p.horizon === "day_ahead");
+  const peak = ahead.reduce((a, b) => (b.forecast_mw > (a?.forecast_mw ?? -1) ? b : a), null);
+  const lg = r.walk_forward.lgbm, nv = r.walk_forward.naive_week;
+  const cards = [
+    ["Tomorrow's peak 明日のピーク", peak ? gw(peak.forecast_mw) : "—", peak ? `at ${peak.timestamp.slice(11)} · 80%: ${gw(peak.lo_mw)}–${gw(peak.hi_mw)}` : "forecast pending"],
+    ["Backtest error (MAPE)", fmt(lg.mape, 2) + "%", `24 months · naive ${fmt(nv.mape, 2)}%`],
+    ["Daily peak error", fmt(lg.peak_mape, 2) + "%", "the number grid planners care about"],
+    ["Better than naive", fmt((1 - lg.mape / nv.mape) * 100, 0) + "%", "vs. same hour last week"],
+    ["80% interval coverage", fmt(lg.interval_80.coverage * 100, 1) + "%", `avg width ${gw(lg.interval_80.mean_width_mw)}`],
+  ];
+  $("kpis").innerHTML = cards.map(([l, v, n]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join("");
+}
+
+function forecastChart(f) {
+  const pts = f.forecast.map((p) => ({ ...p, x: parse(p.timestamp) }));
+  lineChart($("chart-forecast"), {
+    height: 300, xFormat: hourFmt, nowLine: parse(f.issued_at.slice(0, 16)),
+    band: { lo: pts.map((p) => ({ x: p.x, y: p.lo_mw })), hi: pts.map((p) => ({ x: p.x, y: p.hi_mw })) },
+    series: [
+      { name: "TEPCO", color: css("--tepco"), values: pts.map((p) => ({ x: p.x, y: p.tepco_mw })), dash: "5 4" },
+      { name: "Ours", color: css("--ours"), values: pts.map((p) => ({ x: p.x, y: p.forecast_mw })), width: 2.5 },
+      { name: "Actual", color: css("--actual"), values: pts.map((p) => ({ x: p.x, y: p.actual_mw })), width: 2.5 },
+    ],
+  });
+}
+
+function recentChart(f) {
+  const pts = f.recent.map((p) => ({ ...p, x: parse(p.timestamp) }));
+  lineChart($("chart-recent"), {
+    height: 260, xFormat: (d, long) => long ? hourFmt(d, true) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+    series: [
+      { name: "Actual", color: css("--actual"), values: pts.map((p) => ({ x: p.x, y: p.actual })), width: 2 },
+      { name: "TEPCO", color: css("--tepco"), values: pts.map((p) => ({ x: p.x, y: p.tepco })), dash: "5 4" },
+      { name: "Ours (day-ahead)", color: css("--ours"), values: pts.map((p) => ({ x: p.x, y: p.day_ahead })) },
+    ],
+  });
+  const s = f.live_scores || {};
+  const row = (label, m) => m ? `<tr><td>${label}</td><td>${fmt(m.mape, 2)}%</td><td>${fmt(m.peak_mape, 2)}%</td><td>${fmt(m.rmse_mw)}</td><td>${fmt(m.hours)}</td></tr>` : "";
+  const rows = row("Ours — day-ahead (issued the day before)", s.day_ahead) + row("Ours — same-day", s.same_day) + row("TEPCO — published same-day forecast", s.tepco);
+  const h2h = s.head_to_head ? `<p class="notice">Head-to-head on the same ${fmt(s.head_to_head.hours)} hours: ours ${fmt(s.head_to_head.ours_mape, 2)}% vs TEPCO ${fmt(s.head_to_head.tepco_mape, 2)}% MAPE.</p>` : "";
+  $("live").innerHTML = rows
+    ? `<table style="margin-top:12px"><tr><th>Forecast</th><th>MAPE</th><th>Peak MAPE</th><th>RMSE (MW)</th><th>Hours</th></tr>${rows}</table>${h2h}`
+    : `<p class="notice">Live scoring starts once published forecasts have matching actuals; the forecast log began on ${f.recent.find((p) => p.day_ahead != null)?.timestamp.slice(0, 10) ?? "the first run"}. Until then, see the backtest below.</p>`;
+}
+
+function backtest(r, daily) {
+  const names = { naive_week: "Same hour last week", naive_2day: "Same hour two days earlier", ridge: "Ridge regression (temperature splines)", lgbm: "LightGBM (selected)" };
+  const best = Object.entries(r.walk_forward).sort((a, b) => a[1].mape - b[1].mape)[0][0];
+  $("models").innerHTML = `<table><tr><th>Model</th><th>MAPE</th><th>Peak MAPE</th><th>MAE (MW)</th><th>RMSE (MW)</th><th>Bias (MW)</th></tr>` +
+    Object.entries(r.walk_forward).map(([k, m]) => `<tr class="${k === best ? "best" : ""}"><td>${names[k] || k}</td><td>${fmt(m.mape, 2)}%</td><td>${fmt(m.peak_mape, 2)}%</td><td>${fmt(m.mae_mw)}</td><td>${fmt(m.rmse_mw)}</td><td>${fmt(m.bias_mw)}</td></tr>`).join("") + "</table>";
+  const pts = daily.map((d) => ({ ...d, x: parse(d.timestamp + " 00:00") }));
+  lineChart($("chart-backtest"), {
+    height: 260, xFormat: dayFmt,
+    series: [
+      { name: "Same hour last week", color: css("--naive"), values: pts.map((p) => ({ x: p.x, y: p.naive_week_max })), width: 1.2 },
+      { name: "Actual peak", color: css("--actual"), values: pts.map((p) => ({ x: p.x, y: p.actual_max })), width: 1.6 },
+      { name: "LightGBM", color: css("--ours"), values: pts.map((p) => ({ x: p.x, y: p.lgbm_max })), width: 1.6 },
+    ],
+  });
+  const b = r.breakdowns;
+  const tbl = (title, obj) => `<table style="margin-bottom:12px"><tr><th>${title}</th><th>LightGBM</th><th>Ridge</th><th>Naive</th></tr>` +
+    Object.entries(obj).map(([k, v]) => `<tr><td>${k}</td><td>${fmt(v.lgbm, 2)}</td><td>${fmt(v.ridge, 2)}</td><td>${fmt(v.naive_week, 2)}</td></tr>`).join("") + "</table>";
+  $("breakdown").innerHTML = tbl("Season", b.season) + tbl("Day type", b.day_type);
+  const imp = Object.entries(r.feature_importance).slice(0, 12), top = imp[0][1];
+  $("importance").innerHTML = imp.map(([k, v]) => `<div><span>${k}</span><span class="bar" style="width:${(v / top) * 100}%"></span><span class="num">${fmt(v * 100, 1)}%</span></div>`).join("");
+  // Hour-of-day bars.
+  const hours = Object.entries(b.hour).map(([h, v]) => [+h, v]);
+  const W = 1000, H = 200, m = { t: 10, r: 10, b: 26, l: 40 }, max = Math.max(...hours.map((h) => h[1])) * 1.1;
+  const bw = (W - m.l - m.r) / 24;
+  let svg = `<svg viewBox="0 0 ${W} ${H}">`;
+  for (let i = 0; i <= 4; i++) { const v = (max * i) / 4, y = H - m.b - (v / max) * (H - m.t - m.b); svg += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text x="${m.l - 6}" y="${y + 4}" text-anchor="end">${fmt(v, 1)}%</text>`; }
+  for (const [h, v] of hours) { const x = m.l + h * bw, y = H - m.b - (v / max) * (H - m.t - m.b); svg += `<rect x="${x + 3}" y="${y}" width="${bw - 6}" height="${H - m.b - y}" rx="2" fill="${css("--ours")}"><title>${h}:00 — ${fmt(v, 2)}%</title></rect><text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${h}</text>`; }
+  $("chart-hour").innerHTML = svg + "</svg>";
+}
+
+(async () => {
+  try {
+    const [f, r, daily] = await Promise.all([getJSON("data/forecast.json"), getJSON("data/report.json"), getJSON("data/backtest_daily.json")]);
+    $("meta").textContent = `Issued ${f.issued_at} · model trained on data through ${r.trained_until.slice(0, 10)} (${fmt(r.training_rows)} hours) · retrained weekly`;
+    kpis(f, r); forecastChart(f); recentChart(f); backtest(r, daily);
+  } catch (e) {
+    $("meta").textContent = "Could not load forecast data: " + e.message;
+  }
+})();
+</script>
+</body>
+</html>
