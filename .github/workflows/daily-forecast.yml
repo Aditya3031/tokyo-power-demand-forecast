@@ -1,0 +1,40 @@
+# Every morning at 06:30 JST: refresh TEPCO + weather data, forecast today and
+# tomorrow, score past forecasts, and publish the dashboard data.
+name: Daily forecast
+
+on:
+  schedule:
+    - cron: "30 21 * * *"   # 21:30 UTC = 06:30 JST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-pipeline
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: src
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Update data
+        run: python scripts/update_data.py
+      - name: Forecast
+        run: python scripts/forecast.py
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/demand_hourly.csv.gz data/weather_hourly.csv.gz data/weather_day_ahead.csv.gz data/tepco_forecasts.csv data/forecast_log.csv docs/data
+          git diff --cached --quiet || git commit -m "Daily forecast $(date +%Y-%m-%d)"
+          git push

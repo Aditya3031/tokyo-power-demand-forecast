@@ -1,0 +1,42 @@
+# Sundays: retrain on all data with a 24-month walk-forward evaluation. The new
+# model is promoted only if it passes the gate in scripts/train.py; otherwise
+# the production model stays and the run is marked as failed for review.
+name: Weekly retrain
+
+on:
+  schedule:
+    - cron: "0 20 * * 6"    # Saturday 20:00 UTC = Sunday 05:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-pipeline
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: src
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python scripts/update_data.py
+      - name: Train and gate
+        run: python scripts/train.py --months 24
+      - run: python scripts/forecast.py
+      - name: Publish model
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artifacts data/demand_hourly.csv.gz data/weather_hourly.csv.gz data/weather_day_ahead.csv.gz data/tepco_forecasts.csv data/forecast_log.csv docs/data
+          git diff --cached --quiet || git commit -m "Weekly retrain $(date +%Y-%m-%d)"
+          git push
