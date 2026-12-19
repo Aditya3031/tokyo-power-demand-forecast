@@ -1,0 +1,12 @@
+[project]
+name = "tokyopower"
+version = "1.0.0"
+description = "Day-ahead electricity demand forecasting for the TEPCO (Tokyo) area"
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
