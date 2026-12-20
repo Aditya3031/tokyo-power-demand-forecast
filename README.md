@@ -1,8 +1,12 @@
 # Tokyo Electricity Demand Forecast
 
+[![CI](https://github.com/Aditya3031/tokyo-power-demand-forecast/actions/workflows/ci.yml/badge.svg)](https://github.com/Aditya3031/tokyo-power-demand-forecast/actions/workflows/ci.yml) [![Daily forecast](https://github.com/Aditya3031/tokyo-power-demand-forecast/actions/workflows/daily-forecast.yml/badge.svg)](https://github.com/Aditya3031/tokyo-power-demand-forecast/actions/workflows/daily-forecast.yml)
+
 Day-ahead, hourly electricity demand forecasting for the TEPCO service area (Tokyo and surrounding prefectures), retrained weekly and published every morning to a live dashboard.
 
 **Live dashboard: https://aditya3031.github.io/tokyo-power-demand-forecast/**
+
+[![Live dashboard](docs/img/dashboard.jpg)](https://aditya3031.github.io/tokyo-power-demand-forecast/)
 
 | 24-month walk-forward backtest | MAPE | Daily peak MAPE | RMSE |
 |---|---|---|---|
