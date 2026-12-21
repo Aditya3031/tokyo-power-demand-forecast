@@ -133,3 +133,7 @@ cd docs && python -m http.server     # dashboard at http://localhost:8000
 ## License
 
 MIT. Data © TEPCO Power Grid, Inc. and Open-Meteo (CC BY 4.0). This project is not affiliated with TEPCO.
+
+## Behind the project
+
+Why I built this, what I tried, what was hard and what I would improve next: [STORY.md](STORY.md).
